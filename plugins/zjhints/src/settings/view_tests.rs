@@ -630,3 +630,41 @@ fn the_caption_says_whether_the_overrides_are_drawn() {
     assert!(is_previewed(&SCHEMA, Section::Group("Theme")));
     assert!(!is_previewed(&SCHEMA, Section::Group("Colors")));
 }
+
+/// The preview of `mode_info` under `configuration`, as the screen draws it.
+fn preview_of(configuration: &[(&str, &str)], mode_info: &ModeInfo) -> String {
+    theme_preview(&SCHEMA, &config_of(configuration), mode_info, true, 80)
+}
+
+#[test]
+fn the_preview_is_neither_hidden_nor_dimmed_by_a_nested_session() {
+    let undisturbed = preview_of(&[], &mode_info(InputMode::Normal));
+    assert!(undisturbed.contains('q'), "{undisturbed:?}");
+    // A nested session whose host has ascended out of it, so that the bar
+    // would be hidden and, where it is not, dimmed.
+    let mut nested = mode_info(InputMode::Normal);
+    nested.session_ancestry = vec!["host".to_string()];
+    nested.session_ascended = Some(true);
+    let asked_to = [("hide_when_nested", "true"), ("dim_when_unfocused", "true")];
+    assert_eq!(preview_of(&[], &nested), undisturbed);
+    assert_eq!(preview_of(&asked_to, &nested), undisturbed);
+}
+
+#[test]
+fn the_preview_is_not_dimmed_by_a_session_that_hosts_one() {
+    // A session whose keyboard has gone to one it hosts draws the way back
+    // out in place of its hints, and the preview does not fade it.
+    let mut descended = mode_info(InputMode::Normal);
+    descended.session_dimmed = Some(true);
+    descended.nested_ascend_keys = vec![
+        KeyWithModifier::new(BareKey::Char('o')).with_ctrl_modifier(),
+        KeyWithModifier::new(BareKey::Char(']')),
+    ];
+    let undimmed = preview_of(&[("dim_when_unfocused", "false")], &descended);
+    assert!(!undimmed.is_empty());
+    assert_eq!(preview_of(&[], &descended), undimmed);
+    assert_eq!(
+        preview_of(&[("dim_when_unfocused", "true")], &descended),
+        undimmed
+    );
+}

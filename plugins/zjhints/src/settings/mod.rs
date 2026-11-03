@@ -49,9 +49,20 @@ fn draw_bar(
     mode_info: &ModeInfo,
     width: usize,
 ) -> String {
-    // Options that hide the whole bar would leave nothing to preview.
-    for key in ["hidden", "hide_in_base_mode", "hide_when_nested"] {
+    // Options that hide the whole bar would leave nothing to preview. Both
+    // of these default to off, so removing them is enough.
+    for key in ["hidden", "hide_in_base_mode"] {
         configuration.remove(key);
+    }
+    // The screen may run in a nested session, or in one whose keyboard has
+    // gone to a session it hosts, and the preview shows the bar as it looks
+    // where it is neither hidden nor dimmed for that. Both options default
+    // to true, so they are set to false rather than removed.
+    for key in [
+        crate::CONFIG_HIDE_WHEN_NESTED,
+        crate::CONFIG_DIM_WHEN_UNFOCUSED,
+    ] {
+        configuration.insert(key.to_string(), "false".to_string());
     }
     let mut state = crate::State {
         bar: zjkit::bar::BarCore {
