@@ -2,6 +2,8 @@
 
 A [Zellij](https://github.com/zellij-org/zellij) plugin that displays context-aware key bindings for the current mode, styled and configured to match the rest of your status bar. It runs standalone in its own pane, or pipes its output into [zjstatus](https://github.com/dj95/zjstatus) for setups that already use it. See [Installation](docs/installation.md) to set it up.
 
+This repository is a family of Zellij bars that share one library, `zjkit`: zjhints, described on this page, and [zjtabs](#zjtabs), a tab bar. They take the same themes, format strings and settings screen.
+
 > [!NOTE]
 > zjhints began as a fork of [b0o/zjstatus-hints](https://github.com/b0o/zjstatus-hints) by Maddison Cohodas, and was itself named zjstatus-hints until 0.5.0. It has gone its own way since, so everything below describes zjhints as it stands rather than how it differs.
 
@@ -13,7 +15,7 @@ Here it is at the bottom of a Zellij session: the mode first, then each key besi
 
 ## Zellij support
 
-zjhints 0.5.x is built for Zellij 0.46. For an older Zellij, install the newest release built for its line with `make zellij VERSION=<line>`. See [Matching your Zellij version](docs/installation.md#matching-your-zellij-version) and [Versioning](docs/installation.md#versioning). This release loads as a [shared instance](docs/shared-instances.md), which needs Zellij 0.46 or newer.
+zjhints 0.5.x is built for Zellij 0.46. For an older Zellij, install the newest release built for its line with `make zellij VERSION=<line>`. See [Matching your Zellij version](docs/installation.md#matching-your-zellij-version) and [Versioning](docs/installation.md#versioning). The plugins in this release load as [shared instances](docs/shared-instances.md), which need Zellij 0.46 or newer.
 
 ## Rationale
 
@@ -75,9 +77,15 @@ Each part of it has its own page:
 | [Settings screen](docs/settings.md)                      | Editing every option in a floating pane, seeing each change on the bar, and saving it to your config file          |
 | [Hiding the bar](docs/hiding.md)                         | Hiding and showing it from a keybinding or a shell, giving its row back while hidden                               |
 | [Nested sessions](docs/nested-sessions.md)               | Showing the nested session's hints while you are in it, and hiding or dimming the host's own                       |
-| [Shared instances](docs/shared-instances.md)             | One running copy of the plugin serving every pane, keeping bars apart with the `instance` option                   |
+| [Shared instances](docs/shared-instances.md)             | One running copy of each plugin serving every pane, keeping bars apart with the `instance` option                  |
 
 For a config in daily use rather than one written for the docs, see the [Zellij config](https://github.com/myah-mitchell/dotfiles/blob/main/zellij/.config/zellij/config.kdl) and the [layout](https://github.com/myah-mitchell/dotfiles/blob/main/zellij/.config/zellij/layouts/default.kdl) that loads it in myah-mitchell's dotfiles. Every page in `docs/` is listed in the [documentation overview](docs/overview.md).
+
+## zjtabs
+
+zjtabs is a tab bar in the same family. It draws each tab as a ribbon in Zellij's own colors until you pick a theme or write a format, flags tabs with a fullscreen pane, synchronized panes, floating panes or a bell, shows the current input mode before the tabs and the session's name after them, keeps a window of tabs around the active one with a count of the rest on each side, and takes clicks, the wheel, a double-click to rename, a middle click to close and Zellij's right-click menus.
+
+[zjtabs overview](docs/zjtabs/overview.md) shows how to load it in a layout, and every option and its default is in the [zjtabs configuration reference](docs/zjtabs/configuration.md). The pages on [themes](docs/themes.md), the [settings screen](docs/settings.md), [hiding the bar](docs/hiding.md) and [nested sessions](docs/nested-sessions.md) apply to both plugins.
 
 ## Known issues
 
