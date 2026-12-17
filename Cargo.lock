@@ -2766,6 +2766,7 @@ name = "zjhints"
 version = "0.5.2"
 dependencies = [
  "ansi_term",
+ "unicode-segmentation",
  "unicode-width 0.2.2",
  "zellij-tile",
  "zellij-tile-utils",

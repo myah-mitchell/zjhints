@@ -6,7 +6,8 @@ use ansi_term::{
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::actions::SearchDirection;
 use zellij_tile::prelude::*;
@@ -2394,10 +2395,15 @@ impl ZellijPlugin for State {
     }
 }
 
+/// Reads ANSI text one escape sequence or one character at a time. Only for
+/// the tests and the documentation images, which give each character a cell
+/// of its own; the bar measures and cuts text with `runs` instead.
+#[cfg(test)]
 struct AnsiParser<'a> {
     chars: std::iter::Peekable<std::str::Chars<'a>>,
 }
 
+#[cfg(test)]
 impl<'a> AnsiParser<'a> {
     fn new(text: &'a str) -> Self {
         Self {
@@ -2423,6 +2429,7 @@ impl<'a> AnsiParser<'a> {
     }
 }
 
+#[cfg(test)]
 enum AnsiSegment {
     EscapeSequence(String),
     VisibleChar(char),
@@ -2430,21 +2437,95 @@ enum AnsiSegment {
 
 /// Columns the text occupies on screen, ignoring escape sequences.
 ///
-/// Counting characters is not the same as counting columns: a CJK ideograph or
-/// an emoji takes two. `wide_ambiguous` decides the East Asian Ambiguous class,
-/// which includes every Nerd Font glyph — narrow by the standard, but two
+/// Counting characters is not the same as counting columns: a CJK ideograph
+/// takes two, and an emoji built from several characters, such as a flag or
+/// a skin-toned hand, takes two for the whole of it. The text is measured the
+/// way Zellij lays out a plugin's pane, one grapheme cluster at a time (see
+/// `cluster_width`). `wide_ambiguous` decides the East Asian Ambiguous class,
+/// which includes every Nerd Font glyph: narrow by the standard, but two
 /// columns in a terminal actually configured to show them.
 fn calculate_visible_length(text: &str, wide_ambiguous: bool) -> usize {
-    let mut parser = AnsiParser::new(text);
-    let mut len = 0;
+    runs(text)
+        .map(|run| match run {
+            Run::Text(text) => text_width(text, wide_ambiguous),
+            Run::Escape(_) => 0,
+        })
+        .sum()
+}
 
-    while let Some(segment) = parser.next_segment() {
-        if let AnsiSegment::VisibleChar(ch) = segment {
-            len += char_width(ch, wide_ambiguous);
+/// A piece of ANSI text: an escape sequence, or the visible text between two.
+enum Run<'a> {
+    Escape(&'a str),
+    Text(&'a str),
+}
+
+/// `text` split into escape sequences and the runs of visible text between
+/// them. An escape sequence runs from ESC up to and including the first `m`.
+fn runs(text: &str) -> impl Iterator<Item = Run<'_>> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
         }
-    }
+        let (run, end) = if rest.starts_with('\u{1b}') {
+            let end = rest.find('m').map_or(rest.len(), |at| at + 1);
+            (Run::Escape(&rest[..end]), end)
+        } else {
+            let end = rest.find('\u{1b}').unwrap_or(rest.len());
+            (Run::Text(&rest[..end]), end)
+        };
+        rest = &rest[end..];
+        Some(run)
+    })
+}
 
-    len
+/// Columns one grapheme cluster takes in a Zellij plugin pane.
+///
+/// A grapheme cluster is what a reader sees as one character: `e` with a
+/// combining accent, `❤️` (a heart and the selector asking for its emoji
+/// form), or `👩‍💻` (two emoji joined into one). Zellij gives each cluster
+/// one cell of the width this returns, so measuring its characters one by one
+/// gets the width wrong: `❤` alone is one column but `❤️` is two, and the
+/// three characters of `👩‍💻` are two columns together, not four.
+///
+/// With `wide_ambiguous` unset this is the rule of
+/// `zellij_utils::graphemes::cluster_width`: ASCII counts its printable
+/// bytes, and anything else takes its Unicode width, with East Asian
+/// Ambiguous characters one column wide. With it set, they are two.
+fn cluster_width(cluster: &str, wide_ambiguous: bool) -> usize {
+    if cluster.is_ascii() {
+        cluster
+            .bytes()
+            .filter(|byte| !byte.is_ascii_control())
+            .count()
+    } else if wide_ambiguous {
+        cluster.width_cjk()
+    } else {
+        cluster.width()
+    }
+}
+
+/// Columns plain `text` (no escape sequences) takes, cluster by cluster.
+fn text_width(text: &str, wide_ambiguous: bool) -> usize {
+    text.graphemes(true)
+        .map(|cluster| cluster_width(cluster, wide_ambiguous))
+        .sum()
+}
+
+/// The longest start of plain `text` that fits in `max` columns, and the
+/// columns it takes. It ends between two grapheme clusters, so a cluster
+/// that would cross the limit is left out whole rather than split, and the
+/// result can fall short of `max`.
+fn prefix_within(text: &str, max: usize, wide_ambiguous: bool) -> (&str, usize) {
+    let mut used = 0;
+    for (start, cluster) in text.grapheme_indices(true) {
+        let width = cluster_width(cluster, wide_ambiguous);
+        if used + width > max {
+            return (&text[..start], used);
+        }
+        used += width;
+    }
+    (text, used)
 }
 
 /// `text` with every control character written out as an escape, such as
@@ -2466,16 +2547,21 @@ fn show_controls(text: &str) -> Cow<'_, str> {
     Cow::Owned(shown)
 }
 
-fn char_width(ch: char, wide_ambiguous: bool) -> usize {
-    let width = if wide_ambiguous {
-        ch.width_cjk()
-    } else {
-        ch.width()
-    };
-    // Control characters report no width; treat them as taking none.
-    width.unwrap_or(0)
+/// Columns `ch` takes on its own, with control characters taking none.
+///
+/// Only for a grid of one character per cell, such as the documentation
+/// images draw. Text in a plugin's pane is laid out by grapheme cluster, so
+/// measure it with `calculate_visible_length` or `text_width` instead: a
+/// character's own width is wrong for one that is part of a larger cluster.
+#[cfg(test)]
+fn char_width(ch: char) -> usize {
+    unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0)
 }
 
+/// `text` cut to `max_len` columns, ending in `overflow_str` when anything
+/// was cut. Escape sequences are kept whole, a grapheme cluster crossing the
+/// limit is dropped whole, and a styled result is reset at the end so the
+/// cut cannot leave a color painting what follows.
 fn truncate_ansi_string(
     text: &str,
     overflow_str: &str,
@@ -2495,64 +2581,48 @@ fn truncate_ansi_string(
     // overshooting the limit the caller asked for. A styled marker keeps its
     // escape sequences whole, and is reset after the cut.
     if max_len <= overflow_len {
-        let mut shown = String::new();
-        let mut columns = 0;
-        let mut styled = false;
-        let mut parser = AnsiParser::new(overflow_str);
-        while let Some(segment) = parser.next_segment() {
-            match segment {
-                AnsiSegment::EscapeSequence(seq) => {
-                    shown.push_str(&seq);
-                    styled = true;
-                }
-                AnsiSegment::VisibleChar(ch) => {
-                    columns += char_width(ch, wide_ambiguous);
-                    if columns > max_len {
-                        break;
-                    }
-                    shown.push(ch);
-                }
-            }
-        }
+        let (mut shown, styled) = cut_runs(overflow_str, max_len, wide_ambiguous);
         if styled {
             shown.push_str(ANSI_RESET);
         }
         return shown;
     }
 
-    let target_len = max_len - overflow_len;
-    let mut result = String::new();
-    let mut visible_count = 0;
-    let mut styled = overflow_str.contains('\u{1b}');
-    let mut parser = AnsiParser::new(text);
-
-    while let Some(segment) = parser.next_segment() {
-        match segment {
-            AnsiSegment::EscapeSequence(seq) => {
-                result.push_str(&seq);
-                styled = true;
-            }
-            AnsiSegment::VisibleChar(ch) => {
-                // A wide character that would cross the limit is left out
-                // whole, so the cut can fall a column short of it.
-                let width = char_width(ch, wide_ambiguous);
-                if visible_count + width > target_len {
-                    break;
-                }
-                result.push(ch);
-                visible_count += width;
-            }
-        }
-    }
-
+    let (mut result, styled) = cut_runs(text, max_len - overflow_len, wide_ambiguous);
     result.push_str(overflow_str);
-    // `ANSIStrings` closes the styled run with a reset, which the loop above
-    // discards by breaking early. Without one, whatever color was active at the
-    // cut keeps painting the rest of the status bar. Plain text needs none.
-    if styled && !result.ends_with(ANSI_RESET) {
+    // `ANSIStrings` closes the styled run with a reset, which the cut
+    // discards with the rest of the line. Without one, whatever color was
+    // active at the cut keeps painting the rest of the status bar. Plain text
+    // needs none.
+    if (styled || overflow_str.contains('\u{1b}')) && !result.ends_with(ANSI_RESET) {
         result.push_str(ANSI_RESET);
     }
     result
+}
+
+/// The start of ANSI `text` that fits in `max` columns, every escape sequence
+/// before the cut kept whole, and whether it holds any escape sequence.
+fn cut_runs(text: &str, max: usize, wide_ambiguous: bool) -> (String, bool) {
+    let mut kept = String::new();
+    let mut styled = false;
+    let mut room = max;
+    for run in runs(text) {
+        match run {
+            Run::Escape(sequence) => {
+                kept.push_str(sequence);
+                styled = true;
+            }
+            Run::Text(text) => {
+                let (fits, used) = prefix_within(text, room, wide_ambiguous);
+                kept.push_str(fits);
+                if fits.len() < text.len() {
+                    break;
+                }
+                room -= used;
+            }
+        }
+    }
+    (kept, styled)
 }
 
 fn find_keys_for_actions(
@@ -5444,6 +5514,140 @@ mod tests {
         assert_eq!(calculate_visible_length("\u{f060}", true), 2);
     }
 
+    /// Text and the width Zellij lays it out at. Measured one character at a
+    /// time, every emoji here comes out wrong.
+    const CLUSTERS: &[(&str, usize)] = &[
+        // An emoji asked for in its emoji form by U+FE0F, the selector that
+        // turns a one-column symbol into a two-column picture.
+        ("❤️", 2),
+        ("⚠️", 2),
+        // Emoji joined into one by U+200D, the zero-width joiner.
+        ("👩‍💻", 2),
+        // An emoji with a skin tone, and both together.
+        ("👍🏽", 2),
+        ("🧑🏽‍💻", 2),
+        // A flag: two regional indicator letters, J and P.
+        ("🇯🇵", 2),
+        // `e` and a combining acute accent, drawn as one `é`.
+        ("e\u{301}", 1),
+        // CJK ideographs, two columns each.
+        ("日本語", 6),
+        ("\u{1b}[31m❤️\u{1b}[0m", 2),
+    ];
+
+    #[test]
+    fn a_grapheme_cluster_is_measured_whole() {
+        for &(text, width) in CLUSTERS {
+            assert_eq!(calculate_visible_length(text, false), width, "{text:?}");
+            // None of these is East Asian Ambiguous, so `ambiguous_width`
+            // changes nothing.
+            assert_eq!(calculate_visible_length(text, true), width, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn wide_ambiguous_still_doubles_ambiguous_characters() {
+        for text in ["…", "│", "⇧", "\u{f060}"] {
+            assert_eq!(calculate_visible_length(text, false), 1, "{text:?}");
+            assert_eq!(calculate_visible_length(text, true), 2, "{text:?}");
+        }
+        assert_eq!(calculate_visible_length("❤️│…", true), 6);
+        assert_eq!(truncate_ansi_string("👩‍💻│dev", "…", 5, true), "👩‍💻…");
+        assert_eq!(truncate_ansi_string("👩‍💻│dev", "…", 5, false), "👩‍💻│d…");
+    }
+
+    #[test]
+    fn a_cluster_crossing_the_limit_is_dropped_whole() {
+        assert_eq!(truncate_ansi_string("👩‍💻 dev", "…", 3, false), "👩‍💻…");
+        assert_eq!(truncate_ansi_string("👍🏽 ok", "…", 2, false), "…");
+        // One column is left for the text, too few for the heart, and never
+        // the heart without its selector.
+        assert_eq!(truncate_ansi_string("❤️ love", "…", 2, false), "…");
+        // Never one regional indicator of a flag on its own.
+        assert_eq!(truncate_ansi_string("🇯🇵🇯🇵", "…", 3, false), "🇯🇵…");
+        assert_eq!(truncate_ansi_string("日本語", "…", 4, false), "日…");
+    }
+
+    #[test]
+    fn a_marker_cut_short_drops_a_cluster_crossing_the_limit_whole() {
+        // `👍🏽` is a hand and a skin tone: two columns together, so a
+        // one-column cut has no room for it and does not keep the hand alone.
+        assert_eq!(truncate_ansi_string("abcdef", "👍🏽", 1, false), "");
+        assert_eq!(truncate_ansi_string("abcdef", "👍🏽", 2, false), "👍🏽");
+    }
+
+    #[test]
+    fn every_cut_fits_and_keeps_whole_clusters() {
+        let samples = [
+            "🚀 build",
+            "日本語",
+            "❤️❤️❤️",
+            "❤️ love",
+            "👩‍💻 dev",
+            "👩‍💻👩‍💻",
+            "👍🏽👍🏽",
+            "🇯🇵🇯🇵",
+            "e\u{301}e\u{301}e\u{301}x",
+            "\u{f121} code",
+            "1️⃣2️⃣3️⃣",
+            "🧑🏽‍💻 at work",
+        ];
+        for text in samples {
+            let clusters: Vec<&str> = text.graphemes(true).collect();
+            for limit in 0..=10 {
+                for wide_ambiguous in [false, true] {
+                    let cut = truncate_ansi_string(text, "…", limit, wide_ambiguous);
+                    assert!(
+                        calculate_visible_length(&cut, wide_ambiguous) <= limit,
+                        "{text:?} at {limit} gave {cut:?}"
+                    );
+                    // What is left of the text, without the marker, is a run
+                    // of its first clusters, each of them whole.
+                    let kept = cut.strip_suffix('…').unwrap_or(&cut);
+                    let kept: Vec<&str> = kept.graphemes(true).collect();
+                    assert_eq!(
+                        kept,
+                        clusters[..kept.len()],
+                        "{text:?} at {limit} gave {cut:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_styled_cut_keeps_whole_clusters() {
+        let line = format!("{}", Style::new().on(Fixed(1)).paint("👩‍💻👩‍💻"));
+        let cut = truncate_ansi_string(&line, "…", 3, false);
+        assert_eq!(calculate_visible_length(&cut, false), 3);
+        assert!(cut.contains("👩‍💻…"), "{cut:?}");
+        assert!(cut.ends_with(ANSI_RESET), "{cut:?}");
+    }
+
+    /// Without `ambiguous_width`, the same widths as Zellij's own measure.
+    #[test]
+    fn widths_match_zellij() {
+        let samples = CLUSTERS
+            .iter()
+            .map(|&(text, _)| text)
+            .filter(|text| !text.contains('\u{1b}'))
+            .chain(["🏳️‍🌈", "⇧", "─", "…", "ab\u{200b}c", "\t", "\u{ad}x", "कि"]);
+        for text in samples {
+            assert_eq!(
+                text_width(text, false),
+                zellij_utils::graphemes::display_width(text),
+                "{text:?}"
+            );
+            for cluster in text.graphemes(true) {
+                assert_eq!(
+                    cluster_width(cluster, false),
+                    zellij_utils::graphemes::cluster_width(cluster),
+                    "{cluster:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn escape_sequences_take_no_columns() {
         assert_eq!(calculate_visible_length(&styled_line(), false), 8);
@@ -6794,7 +6998,7 @@ mod tests {
         let byte = bar
             .find(needle)
             .unwrap_or_else(|| panic!("{:?} not on the bar {:?}", needle, bar));
-        bar[..byte].chars().count()
+        calculate_visible_length(&bar[..byte], state.wide_ambiguous)
     }
 
     fn menu_labels(outcome: &MouseOutcome) -> Vec<String> {
@@ -6900,6 +7104,57 @@ mod tests {
         assert_eq!(
             left_click(&state, 10),
             MouseOutcome::Run(vec![Action::ToggleFocusFullscreen])
+        );
+    }
+
+    #[test]
+    fn click_columns_count_an_emoji_as_the_two_columns_zellij_gives_it() {
+        let mut state = clickable_state(InputMode::Pane, four_hints());
+        // A hand and a skin tone, two characters drawn as one emoji.
+        state
+            .config
+            .insert("label_close_pane".to_string(), "👍🏽".to_string());
+        assert_eq!(rendered_bar(&state), " a 👍🏽|b fullscreen|c frames|d pin");
+        // " a " is columns 0 to 2, the emoji 3 and 4, the spacer 5.
+        let run = |action| MouseOutcome::Run(vec![action]);
+        assert_eq!(left_click(&state, 4), run(Action::CloseFocus));
+        assert_eq!(left_click(&state, 5), MouseOutcome::Nothing);
+        assert_eq!(left_click(&state, 6), run(Action::ToggleFocusFullscreen));
+        assert_eq!(column_of(&state, "b fullscreen"), 6);
+    }
+
+    #[test]
+    fn ambiguous_width_2_from_the_configuration_still_counts_them_as_two() {
+        let draw = |ambiguous_width: &str| {
+            let mut state = bar_with(&[
+                ("ambiguous_width", ambiguous_width),
+                ("hint_spacer", "│"),
+                ("mouse", "true"),
+            ]);
+            state.mode_info = ModeInfo {
+                mode: InputMode::Pane,
+                base_mode: Some(InputMode::Normal),
+                keybinds: vec![(InputMode::Pane, four_hints())],
+                ..Default::default()
+            };
+            state
+        };
+        let narrow = draw("1");
+        let wide = draw("2");
+        assert!(!narrow.wide_ambiguous);
+        assert!(wide.wide_ambiguous);
+        // `│` is East Asian Ambiguous. It starts at the same column either
+        // way, but takes two where ambiguous characters are wide, so the
+        // hint after it starts one column later.
+        let spacer = column_of(&narrow, "│");
+        assert_eq!(column_of(&wide, "│"), spacer);
+        assert_eq!(
+            left_click(&narrow, spacer + 1),
+            left_click(&wide, spacer + 2)
+        );
+        assert_ne!(
+            left_click(&wide, spacer + 1),
+            left_click(&narrow, spacer + 1)
         );
     }
 
