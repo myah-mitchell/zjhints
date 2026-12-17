@@ -83,7 +83,7 @@ latest:
 	@echo "Start a new Zellij session to load it."
 
 # `latest` tracks the newest zjhints, which is not always the newest
-# release built for the Zellij you actually run — zellij-tile only moves past
+# release built for the Zellij you actually run, since zellij-tile only moves past
 # a minor deliberately (see docs/automation.md). `zellij-<line>` is a tag that
 # always points at the newest release built for that Zellij minor, so this
 # fetches the right one regardless of what `latest` currently is.
