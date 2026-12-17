@@ -4510,7 +4510,7 @@ mod tests {
                 .map(KeyWithModifier::new)
                 .collect();
         sort_keys(&mut keys, KeyOrder::Qwerty);
-        let bare: Vec<BareKey> = keys.iter().map(|k| k.bare_key.clone()).collect();
+        let bare: Vec<BareKey> = keys.iter().map(|k| k.bare_key).collect();
         assert_eq!(
             bare,
             vec![BareKey::Left, BareKey::Down, BareKey::Up, BareKey::Right]
@@ -4524,7 +4524,7 @@ mod tests {
             .map(|n| KeyWithModifier::new(BareKey::F(n)))
             .collect();
         sort_keys(&mut keys, KeyOrder::Qwerty);
-        let bare: Vec<BareKey> = keys.iter().map(|k| k.bare_key.clone()).collect();
+        let bare: Vec<BareKey> = keys.iter().map(|k| k.bare_key).collect();
         assert_eq!(bare, vec![BareKey::F(1), BareKey::F(2), BareKey::F(10)]);
     }
 

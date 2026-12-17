@@ -729,8 +729,10 @@ fn bar_in_session(
 
 /// The plugin's state for `bar_in_session`, before it draws.
 fn bar_state(options: &[(&str, &str)], mode: InputMode, columns: usize, ascended: bool) -> State {
-    let mut state = State::default();
-    state.zellij_palette = Some(palette());
+    let mut state = State {
+        zellij_palette: Some(palette()),
+        ..State::default()
+    };
     state.apply_configuration(configuration_of(options));
     state.pane_width = Some(columns);
     state.mode_info = ModeInfo {
