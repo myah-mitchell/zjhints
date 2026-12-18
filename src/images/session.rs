@@ -25,7 +25,7 @@ const BAR_ROW: usize = ROWS - 1;
 /// a frame. The steps land on both ends.
 const NARROWEST: usize = 66;
 const RESIZE_STEP: usize = 6;
-const _: () = assert!((COLUMNS - NARROWEST) % RESIZE_STEP == 0);
+const _: () = assert!((COLUMNS - NARROWEST).is_multiple_of(RESIZE_STEP));
 
 /// The settings screen's size inside its floating pane's frame.
 const SETTINGS_ROWS: usize = 18;
