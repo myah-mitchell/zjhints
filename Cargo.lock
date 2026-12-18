@@ -2768,6 +2768,7 @@ dependencies = [
  "zellij-tile-utils",
  "zellij-utils",
  "zjkit",
+ "zjtabs",
 ]
 
 [[package]]
@@ -2779,6 +2780,18 @@ dependencies = [
  "unicode-width 0.2.2",
  "zellij-tile",
  "zellij-utils",
+]
+
+[[package]]
+name = "zjtabs"
+version = "0.1.0"
+dependencies = [
+ "ansi_term",
+ "unicode-width 0.2.2",
+ "zellij-tile",
+ "zellij-tile-utils",
+ "zellij-utils",
+ "zjkit",
 ]
 
 [[package]]
