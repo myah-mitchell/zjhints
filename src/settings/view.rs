@@ -732,33 +732,24 @@ pub fn is_previewed(section: Section) -> bool {
 }
 
 /// The display columns `text` takes in the pane. Zellij lays out a plugin's
-/// pane with East Asian Ambiguous characters one column wide, so they are
-/// counted as one here, whatever `ambiguous_width` says for the bar.
+/// pane by grapheme cluster, with East Asian Ambiguous characters one column
+/// wide, so they are counted as one here, whatever `ambiguous_width` says for
+/// the bar.
 pub fn columns(text: &str) -> usize {
-    text.chars().map(|ch| crate::char_width(ch, false)).sum()
+    crate::text_width(text, false)
 }
 
 /// `text` cut to `width` columns, ending in `…` when it was cut. A wide
-/// character that would cross the edge is left out whole.
+/// character or an emoji that would cross the edge is left out whole.
 pub fn truncate(text: &str, width: usize) -> String {
     if columns(text) <= width {
         return text.to_string();
     }
-    let room = width.saturating_sub(1);
-    let mut cut = String::new();
-    let mut used = 0;
-    for ch in text.chars() {
-        let width = crate::char_width(ch, false);
-        if used + width > room {
-            break;
-        }
-        cut.push(ch);
-        used += width;
+    if width == 0 {
+        return String::new();
     }
-    if width > 0 {
-        cut.push('…');
-    }
-    cut
+    let (kept, _) = crate::prefix_within(text, width - 1, false);
+    format!("{kept}…")
 }
 
 #[cfg(test)]
@@ -1007,6 +998,16 @@ mod tests {
         assert_eq!(truncate("漢字漢字", 6), "漢字…");
         assert_eq!(truncate("abc", 0), "");
         assert_eq!(columns("漢字"), 4);
+    }
+
+    #[test]
+    fn an_emoji_is_measured_and_cut_whole() {
+        // A heart in its emoji form, and a woman and a laptop joined by a
+        // zero-width joiner: two columns each, as Zellij lays them out.
+        assert_eq!(columns("❤️"), 2);
+        assert_eq!(columns("👩‍💻👩‍💻"), 4);
+        assert_eq!(truncate("👩‍💻👩‍💻", 3), "👩‍💻…");
+        assert_eq!(truncate("👩‍💻👩‍💻", 2), "…");
     }
 
     #[test]
