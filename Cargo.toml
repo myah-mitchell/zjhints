@@ -12,8 +12,8 @@ rust-version = "1.96"
 ansi_term = "0.12"
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2"
-zellij-tile = "0.46.0"
+zellij-tile = "0.46.2"
 zellij-tile-utils = "0.46.0"
 # For the config-file block builders (plugin_aliases_kdl) the settings screen
 # saves through; zellij-tile already builds it, so it adds nothing to compile.
-zellij-utils = "0.46.0"
+zellij-utils = "0.46.2"
