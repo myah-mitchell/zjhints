@@ -1286,11 +1286,18 @@ impl State {
     }
 
     /// Hand one queued action to Zellij, tagged so its completion starts the
-    /// next. See `ActionQueue`.
-    fn run_mouse_action(&self, action: Option<Action>) {
-        if let Some(action) = action {
+    /// next. See `ActionQueue`. An action Zellij refuses never reports
+    /// `ActionComplete`, so the queue moves past it here instead.
+    fn run_mouse_action(&mut self, mut action: Option<Action>) {
+        while let Some(next) = action {
             let context = BTreeMap::from([(MOUSE_ACTION_CONTEXT.to_string(), String::new())]);
-            run_action(action, context);
+            match run_action(next, context) {
+                Ok(()) => return,
+                Err(reason) => {
+                    eprintln!("zjhints: {reason}");
+                    action = self.action_queue.completed();
+                }
+            }
         }
     }
 
