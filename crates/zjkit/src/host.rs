@@ -148,7 +148,8 @@ pub trait Host {
     /// `TabInfo::tab_id` of a tab, a pane hidden with `hide_pane_with_id` is
     /// moved to that tab first and shown there; any other pane is shown in
     /// its own tab, switching to it. Returns an error, showing nothing, when
-    /// no tab has that id.
+    /// no tab has that id, or showing the pane anyway, when Zellij doesn't
+    /// confirm the move in time.
     fn show_pane_with_id(
         &self,
         pane_id: PaneId,
@@ -448,7 +449,15 @@ impl Host for Zellij {
         tab_id: Option<usize>,
     ) -> Result<(), String> {
         let should_focus_pane = true;
-        show_pane_with_id(pane_id, should_float_if_hidden, should_focus_pane, tab_id)
+        match tab_id {
+            Some(tab_id) => {
+                show_pane_with_id_in_tab(pane_id, tab_id, should_float_if_hidden, should_focus_pane)
+            }
+            None => {
+                show_pane_with_id(pane_id, should_float_if_hidden, should_focus_pane);
+                Ok(())
+            }
+        }
     }
 
     fn toggle_pane_id_fullscreen(&self, pane_id: PaneId) {
