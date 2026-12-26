@@ -3340,6 +3340,37 @@ fn a_click_on_a_hint_runs_its_actions_one_at_a_time() {
 }
 
 #[test]
+fn an_action_zellij_refuses_does_not_hold_up_the_rest() {
+    let binding = vec![
+        Action::CloseFocus,
+        Action::TogglePaneFrames,
+        Action::ToggleFocusFullscreen,
+    ];
+    let mut state = clicked_bar(vec![(key(BareKey::Char('a')), binding)]);
+    state.host.refuse_action(Action::CloseFocus);
+    let column = column_of(&state, "a");
+    state.update(Event::Mouse(Mouse::LeftClick(0, column)));
+    let context = BTreeMap::from([(MOUSE_ACTION_CONTEXT.to_string(), String::new())]);
+    let run = |action| Call::RunAction {
+        action,
+        context: context.clone(),
+    };
+    // The refused action never completes, so the next starts at once, and
+    // the one after it waits for that one to complete.
+    assert_eq!(
+        state.host.calls(),
+        vec![run(Action::CloseFocus), run(Action::TogglePaneFrames)]
+    );
+    state.host.clear();
+    state.update(Event::ActionComplete(
+        Action::TogglePaneFrames,
+        None,
+        context.clone(),
+    ));
+    assert_eq!(state.host.calls(), vec![run(Action::ToggleFocusFullscreen)]);
+}
+
+#[test]
 fn a_right_click_opens_zellij_s_context_menu_for_the_bar() {
     let mut state = clicked_bar(four_hints());
     state.update(Event::Mouse(Mouse::RightClick(0, 9)));

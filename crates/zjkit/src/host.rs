@@ -100,8 +100,9 @@ pub trait Host {
 
     /// Run `action` as if the user had pressed its key. `Event::ActionComplete`
     /// carries `context` back once it is done, so the plugin can tell its own
-    /// actions apart.
-    fn run_action(&self, action: Action, context: BTreeMap<String, String>);
+    /// actions apart. Returns `Err` with Zellij's reason when it refuses the
+    /// action, which then reports no `Event::ActionComplete`.
+    fn run_action(&self, action: Action, context: BTreeMap<String, String>) -> Result<(), String>;
 
     /// Show `request` in Zellij's prompt popup. Returns the id the answer
     /// comes back with in `Event::PromptResult`.
@@ -383,8 +384,8 @@ impl Host for Zellij {
         pipe_message_to_plugin(MessageToPlugin::new(name).with_payload(payload));
     }
 
-    fn run_action(&self, action: Action, context: BTreeMap<String, String>) {
-        let _ = run_action(action, shared::tag_context(context));
+    fn run_action(&self, action: Action, context: BTreeMap<String, String>) -> Result<(), String> {
+        run_action(action, shared::tag_context(context))
     }
 
     fn prompt(&self, request: PromptRequest) -> u64 {
@@ -669,6 +670,8 @@ pub struct Recorder {
     prompts: Cell<u64>,
     /// What `system_time` reports: the Unix epoch until a test sets it.
     system_time: Cell<Option<SystemTime>>,
+    /// The actions `run_action` refuses, as Zellij refuses one it can't run.
+    refused_actions: RefCell<Vec<Action>>,
 }
 
 impl Recorder {
@@ -701,6 +704,12 @@ impl Recorder {
     /// Have `system_time` report `time` from now on.
     pub fn set_system_time(&self, time: SystemTime) {
         self.system_time.set(Some(time));
+    }
+
+    /// Have `run_action` refuse `action` from now on, recording the call but
+    /// returning `Err`, so it never completes.
+    pub fn refuse_action(&self, action: Action) {
+        self.refused_actions.borrow_mut().push(action);
     }
 
     fn record(&self, call: Call) {
@@ -794,11 +803,17 @@ impl Host for Recorder {
         });
     }
 
-    fn run_action(&self, action: Action, context: BTreeMap<String, String>) {
+    /// Runs every action but those `refuse_action` named.
+    fn run_action(&self, action: Action, context: BTreeMap<String, String>) -> Result<(), String> {
+        let refused = self.refused_actions.borrow().contains(&action);
         self.record(Call::RunAction {
             action,
             context: shared::tag_context(context),
         });
+        if refused {
+            return Err("refused".to_string());
+        }
+        Ok(())
     }
 
     /// Numbers prompts 1, 2, 3 and so on in the order they are shown, as
