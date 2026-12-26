@@ -383,7 +383,7 @@ impl Host for Zellij {
     }
 
     fn run_action(&self, action: Action, context: BTreeMap<String, String>) {
-        run_action(action, shared::tag_context(context));
+        let _ = run_action(action, shared::tag_context(context));
     }
 
     fn prompt(&self, request: PromptRequest) -> u64 {
