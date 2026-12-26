@@ -12,7 +12,6 @@ zjkit.workspace = true
 ansi_term.workspace = true
 unicode-width.workspace = true
 zellij-tile.workspace = true
-zellij-tile-utils.workspace = true
 zellij-utils.workspace = true
 
 [features]
