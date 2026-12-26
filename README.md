@@ -13,7 +13,7 @@ Here it is at the bottom of a Zellij session: the mode first, then each key besi
 
 ## Zellij support
 
-zjhints 0.5.x is built for Zellij 0.46. For an older Zellij, install the newest release built for its line with `make zellij VERSION=<line>`. See [Matching your Zellij version](docs/installation.md#matching-your-zellij-version) and [Versioning](docs/installation.md#versioning).
+zjhints 0.5.x is built for Zellij 0.46. For an older Zellij, install the newest release built for its line with `make zellij VERSION=<line>`. See [Matching your Zellij version](docs/installation.md#matching-your-zellij-version) and [Versioning](docs/installation.md#versioning). This release loads as a [shared instance](docs/shared-instances.md), which needs Zellij 0.46 or newer.
 
 ## Rationale
 
@@ -75,6 +75,7 @@ Each part of it has its own page:
 | [Settings screen](docs/settings.md)                      | Editing every option in a floating pane, seeing each change on the bar, and saving it to your config file          |
 | [Hiding the bar](docs/hiding.md)                         | Hiding and showing it from a keybinding or a shell, giving its row back while hidden                               |
 | [Nested sessions](docs/nested-sessions.md)               | Showing the nested session's hints while you are in it, and hiding or dimming the host's own                       |
+| [Shared instances](docs/shared-instances.md)             | One running copy of the plugin serving every pane, keeping bars apart with the `instance` option                   |
 
 For a config in daily use rather than one written for the docs, see the [Zellij config](https://github.com/myah-mitchell/dotfiles/blob/main/zellij/.config/zellij/config.kdl) and the [layout](https://github.com/myah-mitchell/dotfiles/blob/main/zellij/.config/zellij/layouts/default.kdl) that loads it in myah-mitchell's dotfiles. Every page in `docs/` is listed in the [documentation overview](docs/overview.md).
 
